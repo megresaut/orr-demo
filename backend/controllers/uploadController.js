@@ -178,7 +178,7 @@ exports.timesheetManual = async (req, res, next) => {
       [req.params.projectId, req.orgId]);
     if (!proj.rows[0]) return res.status(404).json({ error: 'Project not found' });
 
-    const { entry_date, start_time, end_time, resource_name, description, task_code } = req.body || {};
+    const { entry_date, start_time, end_time, resource_name, description, task_code, role } = req.body || {};
     if (!entry_date || !resource_name) {
       return res.status(400).json({ error: 'entry_date and resource_name are required' });
     }
@@ -196,11 +196,12 @@ exports.timesheetManual = async (req, res, next) => {
     const r = await db.query(
       `INSERT INTO time_entries
         (org_id, project_id, task_code, entry_date, start_time, end_time,
-         hours, resource_name, description, source)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'manual') RETURNING *`,
+         hours, resource_name, description, source, role, user_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'manual',$10,$11) RETURNING *`,
       [
         req.orgId, req.params.projectId, task_code || null, entry_date,
         start_time || null, end_time || null, hours, resource_name, description || null,
+        role || null, req.userId,
       ]
     );
     res.json({ entry: r.rows[0] });

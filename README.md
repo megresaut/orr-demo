@@ -58,6 +58,15 @@ Across all projects:
 - Output is **Excel and PDF**, branded with the firm's logo, name, and address. Invoices can be emailed straight to the client.
 - Invoices are numbered automatically, and the Invoices page tracks each one's status, including **mark as paid**.
 
+### Invoice layout
+- **By task & role (default):** one line per task × role, e.g. `RTC-260011.00 · 1.01 — Project - 1.01 CCTV Coordination - Project Manager`, followed by the work comments logged under that role as bullets, then hours, price and amount.
+- **By employee:** the older one-line-per-person layout. Switch in Company profile.
+- **Lump-sum projects** show amounts only. **Hourly projects whose rates already include overhead & profit** tick that box on the project (sets 1× / 0%) and still show hours × rate.
+
+### Team access
+- The org admin adds teammates on the **Team** page. Teammates must share the admin's email domain (`admin@xyz.com` → `abc@xyz.com`).
+- The admin adds teammates to projects from each project's **Team** card. Teammates see only those projects; they can log hours and view invoices, but can't change project setup or generate invoices.
+
 ### Workspace & account
 - **Self-serve signup** with a 7-day trial.
 - Per-firm **branding**: logo, company name, address, and bill-to details.

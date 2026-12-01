@@ -270,6 +270,7 @@ const PROJECTS = [
 
       const payload = buildInvoicePayload({
         project, rates: ratesRes.rows, tasks: tasksRes.rows, entries: entriesRes.rows,
+        format: orgRow.invoice_format,
       });
       const invoiceNumber = invoiceSeq;
       const xlsxPath = await writeInvoiceXlsx(payload, invoiceNumber, INVOICE_DIR);

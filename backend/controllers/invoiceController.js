@@ -2,6 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const dbPromise = require('../db');
+const { visibleProjectsClause } = require('../middleware/auth');
 const { buildInvoicePayload, writeInvoiceXlsx } = require('../utils/invoiceBuilder');
 const { bumpNumbers } = require('../utils/invoiceSeq');
 const { renderInvoicePdf, renderInvoicePdfBuffer } = require('../services/pdfService');
@@ -24,11 +25,13 @@ async function loadProjectBundle(db, orgId, projectId, periodStart, periodEnd) {
        ORDER BY entry_date`,
     [projectId, periodStart, periodEnd]
   );
+  const orgRes = await db.query(`SELECT invoice_format FROM organizations WHERE id = $1`, [orgId]);
   return {
     project,
     rates: ratesRes.rows,
     tasks: tasksRes.rows,
     entries: entriesRes.rows,
+    format: orgRes.rows[0]?.invoice_format || 'role',
   };
 }
 
@@ -171,11 +174,13 @@ exports.generate = async (req, res, next) => {
 exports.list = async (req, res, next) => {
   try {
     const db = await dbPromise;
+    const params = [req.orgId];
+    const memberFilter = visibleProjectsClause(req, 'p', params);
     const { rows } = await db.query(
       `SELECT i.*, p.name AS project_name, p.code AS project_code
          FROM invoices i JOIN projects p ON p.id = i.project_id
-        WHERE i.org_id = $1 ORDER BY i.created_at DESC`,
-      [req.orgId]
+        WHERE i.org_id = $1${memberFilter} ORDER BY i.created_at DESC`,
+      params
     );
     res.json(rows);
   } catch (err) { next(err); }
@@ -184,11 +189,13 @@ exports.list = async (req, res, next) => {
 exports.get = async (req, res, next) => {
   try {
     const db = await dbPromise;
+    const params = [req.params.id, req.orgId];
+    const memberFilter = visibleProjectsClause(req, 'p', params);
     const { rows } = await db.query(
       `SELECT i.*, p.name AS project_name, p.code AS project_code
          FROM invoices i JOIN projects p ON p.id = i.project_id
-        WHERE i.id = $1 AND i.org_id = $2`,
-      [req.params.id, req.orgId]
+        WHERE i.id = $1 AND i.org_id = $2${memberFilter}`,
+      params
     );
     if (!rows[0]) return res.status(404).json({ error: 'Not found' });
     res.json(rows[0]);

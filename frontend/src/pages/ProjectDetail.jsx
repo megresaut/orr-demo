@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { api } from '../lib/api';
+import { useAuth } from '../lib/auth';
 import { formatDate as fmtDate } from '../lib/dates';
 import Combobox from '../components/Combobox';
 import PdfModal from '../components/PdfModal';
@@ -101,7 +102,14 @@ function TaskRow({ node, depth, expanded, toggle }) {
 
 export default function ProjectDetail() {
   const { id } = useParams();
+  const { user } = useAuth();
+  const isAdmin = user?.role !== 'member';
   const [project, setProject] = useState(null);
+  // Project team (admin only): org users who can see this project and log time.
+  const [members, setMembers] = useState([]);
+  const [orgUsers, setOrgUsers] = useState([]);
+  const [memberPick, setMemberPick] = useState('');
+  const [memberMsg, setMemberMsg] = useState(''); const [memberErr, setMemberErr] = useState('');
   const [analytics, setAnalytics] = useState(null);
   const [invoices, setInvoices] = useState([]);
   const [period, setPeriod] = useState({ startDate: '', endDate: '' });
@@ -114,7 +122,7 @@ export default function ProjectDetail() {
   const [logMsg, setLogMsg] = useState(''); const [logErr, setLogErr] = useState('');
   const [invMsg, setInvMsg] = useState(''); const [invErr, setInvErr] = useState('');
   const [expanded, setExpanded] = useState(new Set());
-  const blankEntry = { entry_date: '', start_time: '', end_time: '', resource_name: '', task_code: '', description: '' };
+  const blankEntry = { entry_date: '', start_time: '', end_time: '', rate_id: '', task_code: '', description: '' };
   const [te, setTe] = useState(blankEntry);
   function setTeField(k, v) { setTe(prev => ({ ...prev, [k]: v })); }
   // Filter the Time entries table independently from the invoice period.
@@ -135,8 +143,8 @@ export default function ProjectDetail() {
 
   const resourceOptions = useMemo(() => (
     (project?.rates || []).map(r => ({
-      value: r.name,
-      label: `${r.name} — ${r.role}`,
+      value: String(r.id),
+      label: r.name ? `${r.name} — ${r.role}` : r.role,
     }))
   ), [project]);
 
@@ -171,10 +179,12 @@ export default function ProjectDetail() {
     () => taskTree.reduce((s, n) => s + (n.rollup?.amount || 0), 0),
     [taskTree]
   );
-  const overheadMult = Number(project?.overhead_multiplier || 1.66);
-  const profitPct = Number(project?.profit_pct || 10);
+  // ?? not || — an explicit 1× / 0% (rates already include OH&P) must not fall back to defaults.
+  const overheadMult = Number(project?.overhead_multiplier ?? 1.66);
+  const profitPct = Number(project?.profit_pct ?? 10);
   const projectTotalLoaded = projectTotal * overheadMult * (1 + profitPct / 100);
   const isLumpsum = !!project?.is_lumpsum;
+  const ratesInclusive = !isLumpsum && overheadMult === 1 && profitPct === 0;
 
   function toggleNode(key) {
     setExpanded(prev => {
@@ -208,6 +218,14 @@ export default function ProjectDetail() {
       setProject(proj);
       setAnalytics(anal);
       setInvoices(allInv.filter(i => Number(i.project_id) === Number(id)));
+      if (isAdmin) {
+        const [mem, team] = await Promise.all([
+          api.get(`/api/projects/${id}/members`),
+          api.get('/api/orgs/me/users'),
+        ]);
+        setMembers(mem);
+        setOrgUsers(team.users.filter(u => u.role !== 'admin'));
+      }
     } catch (e) {
       if (/not found/i.test(e.message) || /404/.test(e.message)) {
         setNotFound(true);
@@ -309,11 +327,35 @@ export default function ProjectDetail() {
     } catch (ex) { setRateErr(ex.message); }
   }
 
+  async function addMember() {
+    if (!memberPick) return;
+    setMemberMsg(''); setMemberErr('');
+    try {
+      await api.post(`/api/projects/${id}/members`, { user_id: Number(memberPick) });
+      setMemberPick('');
+      setMemberMsg('Teammate added — they can now see this project and log hours.');
+      await reload();
+    } catch (ex) { setMemberErr(ex.message); }
+  }
+  async function removeMember(u) {
+    if (!window.confirm(`Remove ${u.full_name || u.email} from this project?`)) return;
+    setMemberMsg(''); setMemberErr('');
+    try { await api.del(`/api/projects/${id}/members/${u.id}`); await reload(); }
+    catch (ex) { setMemberErr(ex.message); }
+  }
+
   async function submitTime(e) {
     e.preventDefault();
     setLogMsg(''); setLogErr(''); setBusy(true);
     try {
-      await api.post(`/api/upload/timesheet/${id}/manual`, te);
+      const rateRow = (project.rates || []).find(r => String(r.id) === String(te.rate_id));
+      if (!rateRow) throw new Error('Pick a resource.');
+      const { rate_id, ...rest } = te;
+      await api.post(`/api/upload/timesheet/${id}/manual`, {
+        ...rest,
+        resource_name: rateRow.name || rateRow.role,
+        role: rateRow.role,
+      });
       setLogMsg('Time entry logged.');
       setTe(blankEntry);
       await reload();
@@ -384,12 +426,15 @@ export default function ProjectDetail() {
         <h1 className="page-title" style={{ margin: 0 }}>{project.name}</h1>
         {isDeleted && <span className="pill red" style={{ fontSize: 13 }}>Deleted</span>}
         {isLumpsum && <span className="pill" style={{ fontSize: 13 }}>Lumpsum</span>}
-        <div style={{ marginLeft: 'auto' }} className="row">
-          {!isDeleted && <Link to={`/projects/${id}/edit`} className="btn btn-sm">Edit project</Link>}
-          {isDeleted
-            ? <button className="btn btn-sm" onClick={restoreProject}>Restore</button>
-            : <button className="btn btn-ghost btn-sm btn-danger-ghost" onClick={markProjectDeleted}>Mark as deleted</button>}
-        </div>
+        {ratesInclusive && <span className="pill" style={{ fontSize: 13 }} title="Hourly rates already include overhead & profit">Hourly · rates incl. OH&amp;P</span>}
+        {isAdmin && (
+          <div style={{ marginLeft: 'auto' }} className="row">
+            {!isDeleted && <Link to={`/projects/${id}/edit`} className="btn btn-sm">Edit project</Link>}
+            {isDeleted
+              ? <button className="btn btn-sm" onClick={restoreProject}>Restore</button>
+              : <button className="btn btn-ghost btn-sm btn-danger-ghost" onClick={markProjectDeleted}>Mark as deleted</button>}
+          </div>
+        )}
       </div>
       <div className="muted" style={{ marginBottom: 20 }}>
         {project.start_date || project.end_date ? (
@@ -414,8 +459,8 @@ export default function ProjectDetail() {
         <div className="kpi"><div className="l">Variance @ Compl.</div><div className="v">{fmt(k?.variance_at_completion)}</div></div>
       </div>
 
-      <div className="grid grid-2" style={{ marginTop: 16 }}>
-        <div className="card">
+      <div className={isAdmin ? 'grid grid-2' : ''} style={{ marginTop: 16 }}>
+        {isAdmin && <div className="card">
           <h2>Upload tasks</h2>
           <p className="muted">From OpeRRa360 task template. Uploading replaces all tasks on this project.</p>
           <form onSubmit={uploadTasks}>
@@ -424,7 +469,7 @@ export default function ProjectDetail() {
           </form>
           {taskMsg && <div className="success">{taskMsg}</div>}
           {taskErr && <div className="error">{taskErr}</div>}
-        </div>
+        </div>}
         <div className="card">
           <h2>Log time</h2>
           <p className="muted">Submit a single time entry directly — no upload needed.</p>
@@ -445,10 +490,10 @@ export default function ProjectDetail() {
             </div>
             <div className="row">
               <div className="field" style={{ marginBottom: 8, flex: 1 }}>
-                <label>Resource</label>
+                <label>Resource / role</label>
                 <Combobox
-                  value={te.resource_name}
-                  onChange={v => setTeField('resource_name', v)}
+                  value={te.rate_id}
+                  onChange={v => setTeField('rate_id', v)}
                   options={resourceOptions}
                   placeholder="Search by name or role…"
                   required
@@ -467,7 +512,7 @@ export default function ProjectDetail() {
               </div>
             </div>
             <div className="field" style={{ marginBottom: 8 }}>
-              <label>Description</label>
+              <label>Description <span className="muted" style={{ fontWeight: 400 }}>(appears as a bullet on the invoice)</span></label>
               <input type="text" placeholder="What did you work on?" value={te.description} onChange={e => setTeField('description', e.target.value)} />
             </div>
             <button className="btn btn-sm" disabled={busy || isDeleted}>Log entry</button>
@@ -477,7 +522,41 @@ export default function ProjectDetail() {
         </div>
       </div>
 
-      <div className="card" style={{ marginTop: 16 }}>
+      {isAdmin && <div className="card" style={{ marginTop: 16 }}>
+        <h2>Team ({members.length})</h2>
+        <p className="muted" style={{ marginTop: 0 }}>
+          Teammates added here can see this project and log hours on it. Manage people on the <Link to="/team">Team</Link> page.
+        </p>
+        <div className="row" style={{ gap: 8, alignItems: 'center', marginBottom: 10 }}>
+          <select value={memberPick} onChange={e => setMemberPick(e.target.value)} disabled={isDeleted} style={{ maxWidth: 320 }}>
+            <option value="">{orgUsers.length ? 'Choose a teammate…' : 'No teammates yet — add them on the Team page'}</option>
+            {orgUsers.filter(u => !members.some(m => m.id === u.id)).map(u => (
+              <option key={u.id} value={u.id}>{u.full_name ? `${u.full_name} (${u.email})` : u.email}</option>
+            ))}
+          </select>
+          <button className="btn btn-sm" onClick={addMember} disabled={!memberPick || isDeleted}>Add to project</button>
+        </div>
+        {memberMsg && <div className="success">{memberMsg}</div>}
+        {memberErr && <div className="error">{memberErr}</div>}
+        {members.length > 0 && (
+          <table>
+            <thead><tr><th>Name</th><th>Email</th><th></th></tr></thead>
+            <tbody>
+              {members.map(m => (
+                <tr key={m.id}>
+                  <td>{m.full_name || <span className="muted">—</span>}</td>
+                  <td>{m.email}</td>
+                  <td style={{ width: 1, whiteSpace: 'nowrap' }}>
+                    <button className="btn btn-ghost btn-sm btn-danger-ghost" onClick={() => removeMember(m)}>Remove</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>}
+
+      {isAdmin && <div className="card" style={{ marginTop: 16 }}>
         <h2>Generate invoice</h2>
         <div className="row">
           <div className="field" style={{ marginBottom: 0 }}>
@@ -494,7 +573,7 @@ export default function ProjectDetail() {
         </div>
         {invMsg && <div className="success">{invMsg}</div>}
         {invErr && <div className="error">{invErr}</div>}
-      </div>
+      </div>}
 
       <div className="card" style={{ marginTop: 16 }}>
         <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
@@ -526,6 +605,7 @@ export default function ProjectDetail() {
               <tr>
                 <th>Date</th>
                 <th>Resource</th>
+                <th>Role</th>
                 <th>Task</th>
                 <th>Hours</th>
                 <th>Description</th>
@@ -537,6 +617,7 @@ export default function ProjectDetail() {
                 <tr key={e.id}>
                   <td style={{ whiteSpace: 'nowrap' }}>{fmtDate(e.entry_date)}</td>
                   <td>{e.resource_name}</td>
+                  <td>{e.role || (project.rates || []).find(r => r.name && r.name === e.resource_name)?.role || <span className="muted">—</span>}</td>
                   <td>{e.task_code || <span className="muted">—</span>}</td>
                   <td>{Number(e.hours || 0).toFixed(2)}</td>
                   <td>{e.description || <span className="muted">—</span>}</td>
@@ -561,7 +642,7 @@ export default function ProjectDetail() {
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <h2>Tasks ({project.tasks?.length || 0})</h2>
           <div className="row">
-            <button className="btn btn-sm" onClick={() => setTaskAddOpen(v => !v)} disabled={isDeleted}>{taskAddOpen ? 'Cancel' : '+ Add task'}</button>
+            {isAdmin && <button className="btn btn-sm" onClick={() => setTaskAddOpen(v => !v)} disabled={isDeleted}>{taskAddOpen ? 'Cancel' : '+ Add task'}</button>}
             <button className="btn btn-ghost btn-sm" onClick={expandAll}>Expand all</button>
             <button className="btn btn-ghost btn-sm" onClick={collapseAll}>Collapse all</button>
           </div>
@@ -620,7 +701,7 @@ export default function ProjectDetail() {
       <div className="card" style={{ marginTop: 16 }}>
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <h2 style={{ margin: 0 }}>Labor rates / Resources ({project.rates?.length || 0})</h2>
-          <div className="row" style={{ gap: 8 }}>
+          {isAdmin && <div className="row" style={{ gap: 8 }}>
             <button type="button" className="btn btn-sm" onClick={() => setRateAddOpen(v => !v)} disabled={isDeleted}>{rateAddOpen ? 'Cancel' : '+ Add resource'}</button>
             <label
               className="btn btn-ghost btn-sm"
@@ -652,7 +733,7 @@ export default function ProjectDetail() {
                 }}
               />
             </label>
-          </div>
+          </div>}
         </div>
         <p className="muted" style={{ marginTop: 6 }}>
           Upload appends to existing resources. Excel needs <code>Resource Role</code>, <code>Resource Name</code>, <code>Rate</code> columns.
@@ -681,7 +762,7 @@ export default function ProjectDetail() {
                 <td>{r.name}</td>
                 <td>{fmt(r.rate)}</td>
                 <td style={{ width: 1, whiteSpace: 'nowrap' }}>
-                  <button className="btn btn-ghost btn-sm btn-danger-ghost" onClick={() => deleteRate(r.id, r.name)} disabled={isDeleted}>Remove</button>
+                  {isAdmin && <button className="btn btn-ghost btn-sm btn-danger-ghost" onClick={() => deleteRate(r.id, r.name)} disabled={isDeleted}>Remove</button>}
                 </td>
               </tr>
             ))}
@@ -716,10 +797,10 @@ export default function ProjectDetail() {
                     {i.pdf_path && <a href={`/${i.pdf_path}`} target="_blank" rel="noreferrer">pdf</a>}
                   </td>
                   <td style={{ whiteSpace: 'nowrap' }}>
-                    {i.status !== 'paid' && (
+                    {isAdmin && i.status !== 'paid' && (
                       <button className="btn btn-ghost btn-sm" onClick={() => markPaid(i.id)}>Mark paid</button>
                     )}{' '}
-                    <button className="btn btn-ghost btn-sm btn-danger-ghost" onClick={() => deleteInvoice(i)}>Delete</button>
+                    {isAdmin && <button className="btn btn-ghost btn-sm btn-danger-ghost" onClick={() => deleteInvoice(i)}>Delete</button>}
                   </td>
                 </tr>
               ))}

@@ -85,8 +85,21 @@ export default function NewProject() {
               checked={isLumpsum}
               onChange={e => setIsLumpsum(e.target.checked)}
             />
-            <span>Lumpsum project <span className="muted" style={{ fontWeight: 400 }}>(overhead &amp; profit are baked into the contract)</span></span>
+            <span>Lumpsum project <span className="muted" style={{ fontWeight: 400 }}>(overhead &amp; profit are baked into the contract; invoice shows amounts only)</span></span>
           </label>
+          {!isLumpsum && (
+            <label className="row" style={{ alignItems: 'center', gap: 8, marginBottom: 10, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={Number(overheadMult) === 1 && Number(profitPct) === 0}
+                onChange={e => {
+                  if (e.target.checked) { setOverheadMult('1'); setProfitPct('0'); }
+                  else { setOverheadMult('1.66'); setProfitPct('10'); }
+                }}
+              />
+              <span>Hourly rates already include overhead &amp; profit <span className="muted" style={{ fontWeight: 400 }}>(invoice shows hours × rate, no OH&amp;P added)</span></span>
+            </label>
+          )}
           <div className="grid grid-2">
             <div className="field">
               <label>Contract amount</label>

@@ -60,7 +60,7 @@ exports.login = async (req, res, next) => {
     const db = await dbPromise;
     const { rows } = await db.query(
       `SELECT u.*, o.id AS o_id, o.name AS o_name, o.slug AS o_slug, o.plan_tier, o.trial_ends_at, o.cc_on_file
-         FROM users u JOIN organizations o ON o.id = u.org_id WHERE u.email = $1`, [email]);
+         FROM users u JOIN organizations o ON o.id = u.org_id WHERE LOWER(u.email) = LOWER($1)`, [String(email).trim()]);
     const u = rows[0];
     if (!u) return res.status(401).json({ error: 'Invalid credentials' });
     const ok = await bcrypt.compare(password, u.password_hash);

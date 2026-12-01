@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
+import { useAuth } from '../lib/auth';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, ResponsiveContainer, Legend,
 } from 'recharts';
@@ -14,12 +15,14 @@ function fmtCompact(n) {
 }
 
 export default function Dashboard() {
+  const { user } = useAuth();
+  const isAdmin = user?.role !== 'member';
   const [data, setData] = useState(null);
   const [banner, setBanner] = useState(null);
   const [search, setSearch] = useState('');
   useEffect(() => {
     api.get('/api/analytics/portfolio').then(setData).catch(() => {});
-    api.get('/api/invoices/dunning').then(d => setBanner(d.banner)).catch(() => {});
+    if (isAdmin) api.get('/api/invoices/dunning').then(d => setBanner(d.banner)).catch(() => {});
   }, []);
   const filteredProjects = useMemo(() => {
     if (!data) return [];
@@ -104,7 +107,7 @@ export default function Dashboard() {
             onChange={e => setSearch(e.target.value)}
             style={{ maxWidth: 280 }}
           />
-          <Link to="/projects/new" className="btn btn-sm" style={{ whiteSpace: 'nowrap' }}>+ New project</Link>
+          {isAdmin && <Link to="/projects/new" className="btn btn-sm" style={{ whiteSpace: 'nowrap' }}>+ New project</Link>}
         </div>
       </div>
       {projects.length ? (

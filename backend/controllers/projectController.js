@@ -1,5 +1,6 @@
 // controllers/projectController.js — CRUD for tenant projects.
 const dbPromise = require('../db');
+const { visibleProjectsClause } = require('../middleware/auth');
 
 exports.list = async (req, res, next) => {
   try {
@@ -9,14 +10,16 @@ exports.list = async (req, res, next) => {
     let deletedFilter = 'AND p.deleted_at IS NULL';
     if (deletedOnly) deletedFilter = 'AND p.deleted_at IS NOT NULL';
     else if (includeDeleted) deletedFilter = '';
+    const params = [req.orgId];
+    const memberFilter = visibleProjectsClause(req, 'p', params);
     const { rows } = await db.query(
       `SELECT p.*,
               (SELECT COUNT(*) FROM invoices i WHERE i.project_id = p.id) AS invoice_count,
               (SELECT MAX(invoice_number) FROM invoices i WHERE i.project_id = p.id) AS last_invoice_number
          FROM projects p
-        WHERE p.org_id = $1 ${deletedFilter}
+        WHERE p.org_id = $1 ${deletedFilter}${memberFilter}
         ORDER BY p.created_at DESC`,
-      [req.orgId]
+      params
     );
     res.json(rows);
   } catch (err) { next(err); }
@@ -57,7 +60,7 @@ exports.get = async (req, res, next) => {
     );
     const entriesRes = await db.query(
       `SELECT id, entry_date, start_time, end_time, hours, resource_name, task_code,
-              description, source, created_at
+              description, source, role, user_id, created_at
          FROM time_entries WHERE project_id = $1
         ORDER BY entry_date DESC, id DESC`,
       [req.params.id]
@@ -259,5 +262,50 @@ exports.replaceRates = async (req, res, next) => {
     const out = await db.query(`SELECT id, role, name, rate FROM project_rates WHERE project_id = $1 ORDER BY id`,
       [req.params.id]);
     res.json(out.rows);
+  } catch (err) { next(err); }
+};
+
+// ---- Project team (who besides the admin can see this project and log time) ----
+
+exports.listMembers = async (req, res, next) => {
+  try {
+    const db = await dbPromise;
+    const { rows } = await db.query(
+      `SELECT u.id, u.email, u.full_name, u.role, m.added_at
+         FROM project_members m JOIN users u ON u.id = m.user_id
+        WHERE m.project_id = $1 AND m.org_id = $2
+        ORDER BY u.full_name NULLS LAST, u.email`,
+      [req.params.id, req.orgId]
+    );
+    res.json(rows);
+  } catch (err) { next(err); }
+};
+
+exports.addMember = async (req, res, next) => {
+  try {
+    const db = await dbPromise;
+    const gate = await ensureNotDeleted(db, req.orgId, req.params.id);
+    if (gate.notFound) return res.status(404).json({ error: 'Project not found' });
+    const userId = Number(req.body?.user_id);
+    if (!userId) return res.status(400).json({ error: 'user_id is required' });
+    const u = await db.query('SELECT id FROM users WHERE id = $1 AND org_id = $2', [userId, req.orgId]);
+    if (!u.rows[0]) return res.status(404).json({ error: 'That user is not on your team.' });
+    await db.query(
+      `INSERT INTO project_members (project_id, user_id, org_id) VALUES ($1, $2, $3)
+       ON CONFLICT (project_id, user_id) DO NOTHING`,
+      [req.params.id, userId, req.orgId]
+    );
+    res.json({ ok: true });
+  } catch (err) { next(err); }
+};
+
+exports.removeMember = async (req, res, next) => {
+  try {
+    const db = await dbPromise;
+    await db.query(
+      `DELETE FROM project_members WHERE project_id = $1 AND user_id = $2 AND org_id = $3`,
+      [req.params.id, req.params.userId, req.orgId]
+    );
+    res.json({ ok: true });
   } catch (err) { next(err); }
 };

@@ -1,16 +1,17 @@
 const express = require('express');
-const { requireAuth } = require('../middleware/auth');
+const { requireAuth, requireAdmin } = require('../middleware/auth');
 const c = require('../controllers/invoiceController');
 
 const router = express.Router();
 router.use(requireAuth);
-router.post('/preview', c.preview);
-router.post('/preview-pdf', c.previewPdf);
-router.post('/generate', c.generate);
+// Members can view invoices for their projects; generating/changing them is admin-only.
+router.post('/preview', requireAdmin, c.preview);
+router.post('/preview-pdf', requireAdmin, c.previewPdf);
+router.post('/generate', requireAdmin, c.generate);
 router.get('/', c.list);
-router.get('/dunning', c.dunningCheck);
+router.get('/dunning', requireAdmin, c.dunningCheck);
 router.get('/:id', c.get);
-router.post('/:id/mark-paid', c.markPaid);
-router.delete('/:id', c.remove);
+router.post('/:id/mark-paid', requireAdmin, c.markPaid);
+router.delete('/:id', requireAdmin, c.remove);
 
 module.exports = router;

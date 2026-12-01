@@ -1,5 +1,6 @@
 // controllers/analyticsController.js — burn-up, utilization, portfolio summary.
 const dbPromise = require('../db');
+const { visibleProjectsClause } = require('../middleware/auth');
 
 function rateLookup(rates) {
   const byName = new Map();
@@ -120,13 +121,15 @@ exports.projectAnalytics = async (req, res, next) => {
 exports.portfolio = async (req, res, next) => {
   try {
     const db = await dbPromise;
+    const params = [req.orgId];
+    const memberFilter = visibleProjectsClause(req, 'p', params);
     const { rows } = await db.query(
       `SELECT p.id, p.name, p.code, p.contract_amount, p.total_services_to_date,
               (SELECT COALESCE(SUM(hours),0) FROM time_entries t WHERE t.project_id = p.id) AS hours,
               (SELECT COALESCE(SUM(total),0) FROM invoices i WHERE i.project_id = p.id AND i.status='paid') AS paid,
               (SELECT COALESCE(SUM(total),0) FROM invoices i WHERE i.project_id = p.id AND i.status<>'paid') AS unpaid
-         FROM projects p WHERE p.org_id = $1 AND p.deleted_at IS NULL ORDER BY p.created_at DESC`,
-      [req.orgId]
+         FROM projects p WHERE p.org_id = $1 AND p.deleted_at IS NULL${memberFilter} ORDER BY p.created_at DESC`,
+      params
     );
     const totals = rows.reduce((acc, p) => {
       acc.contract += Number(p.contract_amount || 0);

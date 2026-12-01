@@ -74,12 +74,14 @@ export default function OrgProfile() {
   }
 
   if (!org) return <div>Loading…</div>;
+  const isAdmin = user?.role !== 'member';
 
   return (
     <div>
-      <h1 className="page-title">Company profile</h1>
-      <p className="muted">This information appears on the invoices you issue.</p>
+      <h1 className="page-title">{isAdmin ? 'Company profile' : 'Your profile'}</h1>
+      {isAdmin && <p className="muted">This information appears on the invoices you issue.</p>}
 
+      {isAdmin && <>
       <div className="card" style={{ maxWidth: 720 }}>
         <h2>Logo</h2>
         <div style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
@@ -115,10 +117,18 @@ export default function OrgProfile() {
           <div className="field"><label>Phone</label><input name="phone" defaultValue={org.phone || ''} /></div>
         </div>
         <div className="field"><label>Address</label><textarea name="address" rows="2" defaultValue={org.address || ''} /></div>
+        <div className="field">
+          <label>Invoice line layout</label>
+          <select name="invoice_format" defaultValue={org.invoice_format || 'role'}>
+            <option value="role">By task &amp; role, with work comments (e.g. "Task 1.01 – Principal" + bullet notes)</option>
+            <option value="employee">By employee &amp; task (one line per person)</option>
+          </select>
+        </div>
         {msg && <div className="success">{msg}</div>}
         {err && <div className="error">{err}</div>}
         <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
       </form>
+      </>}
 
       <form onSubmit={onSaveProfile} className="card" style={{ maxWidth: 720 }}>
         <h2>Your profile</h2>
@@ -147,12 +157,12 @@ export default function OrgProfile() {
         </div>
       </div>
 
-      <div className="card" style={{ maxWidth: 720 }}>
+      {isAdmin && <div className="card" style={{ maxWidth: 720 }}>
         <h2>Trial / billing</h2>
         <div>Plan: <strong>{org.plan_tier}</strong></div>
         <div>Trial ends: {org.trial_ends_at ? new Date(org.trial_ends_at).toLocaleDateString() : '—'}</div>
         <div>Card on file: {org.cc_on_file ? 'yes' : 'no'} <span className="muted">(Stripe wiring is roadmap)</span></div>
-      </div>
+      </div>}
     </div>
   );
 }

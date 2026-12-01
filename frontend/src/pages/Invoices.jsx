@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
+import { useAuth } from '../lib/auth';
 import { formatDate } from '../lib/dates';
 
 function fmt(n) { return `$${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; }
 
 export default function Invoices() {
+  const { user } = useAuth();
+  const isAdmin = user?.role !== 'member';
   const [list, setList] = useState([]);
   async function reload() { setList(await api.get('/api/invoices')); }
   useEffect(() => { reload().catch(() => {}); }, []);
@@ -37,7 +40,7 @@ export default function Invoices() {
                   {i.pdf_path && <a href={`/${i.pdf_path}`} target="_blank" rel="noreferrer">pdf</a>}
                 </td>
                 <td>
-                  {i.status !== 'paid' && (
+                  {isAdmin && i.status !== 'paid' && (
                     <button className="btn btn-ghost btn-sm" onClick={() => markPaid(i.id)}>Mark paid</button>
                   )}
                 </td>

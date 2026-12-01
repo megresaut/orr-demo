@@ -96,7 +96,7 @@ export default function AuthPage() {
   }
 
   return (
-    <div className="center">
+    <div className="center" style={{ flexDirection: 'column' }}>
       <div className="card auth-card">
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 4 }}>
           <img src={platformLogo} alt="OpeRRa" style={{ width: 44, height: 44 }} />
@@ -158,6 +158,9 @@ export default function AuthPage() {
           </form>
         )}
       </div>
+      <p className="muted" style={{ textAlign: 'center', fontSize: 12, marginTop: 16 }}>
+        Questions? Contact us at <a href="mailto:info@integr8works.com">info@integr8works.com</a>
+      </p>
     </div>
   );
 }

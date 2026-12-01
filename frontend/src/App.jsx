@@ -10,9 +10,11 @@ import DeletedProjects from './pages/DeletedProjects';
 import Invoices from './pages/Invoices';
 import Settings from './pages/Settings';
 import OrgProfile from './pages/OrgProfile';
+import Team from './pages/Team';
 import platformLogo from './assets/operra-logo.jpg';
 
-const APP_VERSION = 'v1.0.1';
+const APP_VERSION = 'v1.1.0';
+const CONTACT_EMAIL = 'info@integr8works.com';
 
 function UserMenu() {
   const { user, org, logout } = useAuth();
@@ -43,8 +45,9 @@ function UserMenu() {
             {user?.full_name && <div className="muted">{user.email}</div>}
             {org?.name && <div className="muted">{org.name}</div>}
           </div>
-          <Link to="/settings" className="user-menu-item" onClick={() => setOpen(false)}>Settings</Link>
-          <Link to="/org" className="user-menu-item" onClick={() => setOpen(false)}>Company profile</Link>
+          {user?.role !== 'member' && <Link to="/settings" className="user-menu-item" onClick={() => setOpen(false)}>Settings</Link>}
+          <Link to="/org" className="user-menu-item" onClick={() => setOpen(false)}>{user?.role === 'member' ? 'Your profile' : 'Company profile'}</Link>
+          <a href={`mailto:${CONTACT_EMAIL}`} className="user-menu-item">Contact us</a>
           <button type="button" className="user-menu-item" onClick={() => { setOpen(false); logout(); }}>Sign out</button>
         </div>
       )}
@@ -56,6 +59,7 @@ function Shell({ children }) {
   const { user, org, logout } = useAuth();
   const loc = useLocation();
   if (!user) return <Navigate to="/auth" replace state={{ from: loc.pathname }} />;
+  const isAdmin = user.role !== 'member';
   return (
     <div className="app">
       <aside className="sidebar">
@@ -66,9 +70,10 @@ function Shell({ children }) {
         <nav>
           <NavLink to="/" end>Dashboard</NavLink>
           <NavLink to="/invoices">Invoices</NavLink>
-          <NavLink to="/settings">Settings</NavLink>
-          <NavLink to="/org">Company</NavLink>
-          <NavLink to="/projects/deleted">Deleted projects</NavLink>
+          {isAdmin && <NavLink to="/team">Team</NavLink>}
+          {isAdmin && <NavLink to="/settings">Settings</NavLink>}
+          <NavLink to="/org">{isAdmin ? 'Company' : 'Profile'}</NavLink>
+          {isAdmin && <NavLink to="/projects/deleted">Deleted projects</NavLink>}
         </nav>
         <div className="org">
           {org?.logo_url && (
@@ -81,7 +86,7 @@ function Shell({ children }) {
           )}
           <div><strong>{org?.name}</strong></div>
           <div>{user?.email}</div>
-          <div className="muted">Plan: {org?.plan_tier}</div>
+          <div className="muted">{isAdmin ? `Plan: ${org?.plan_tier}` : 'Employee access'}</div>
           <button className="btn btn-ghost btn-sm" style={{ marginTop: 10 }} onClick={logout}>Sign out</button>
         </div>
       </aside>
@@ -90,7 +95,9 @@ function Shell({ children }) {
           <UserMenu />
         </header>
         {children}
-        <footer className="app-footer">© {new Date().getFullYear()} Integr8Works · {APP_VERSION}</footer>
+        <footer className="app-footer">
+          © {new Date().getFullYear()} Integr8Works · {APP_VERSION} · Contact us: <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
+        </footer>
       </main>
     </div>
   );
@@ -113,6 +120,7 @@ function Inner() {
       <Route path="/invoices" element={<Shell><Invoices /></Shell>} />
       <Route path="/settings" element={<Shell><Settings /></Shell>} />
       <Route path="/org" element={<Shell><OrgProfile /></Shell>} />
+      <Route path="/team" element={<Shell><Team /></Shell>} />
       <Route path="*" element={<Navigate to="/" />} />
     </Routes>
   );
