@@ -22,6 +22,16 @@ function compareCodes(a, b) {
 
 function fmt(n) { return `$${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; }
 
+// Hours between two "HH:MM" times, or null until both are set. An end earlier than
+// the start counts as past midnight — same rule as the manual timesheet endpoint.
+function hoursBetween(start, end) {
+  if (!start || !end) return null;
+  const minutes = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+  let diff = (minutes(end) - minutes(start)) / 60;
+  if (diff < 0) diff += 24;
+  return Math.round(diff * 100) / 100;
+}
+
 // Build a tree of tasks from dotted task codes ("1.01" is parent of "1.01.02").
 // Tasks without a parent in the list become roots. Tasks without a code go in their
 // own bucket so they're still visible.
@@ -122,9 +132,21 @@ export default function ProjectDetail() {
   const [logMsg, setLogMsg] = useState(''); const [logErr, setLogErr] = useState('');
   const [invMsg, setInvMsg] = useState(''); const [invErr, setInvErr] = useState('');
   const [expanded, setExpanded] = useState(new Set());
-  const blankEntry = { entry_date: '', start_time: '', end_time: '', rate_id: '', task_code: '', description: '' };
+  const blankEntry = { entry_date: '', start_time: '', end_time: '', hours: '', rate_id: '', task_code: '', description: '' };
   const [te, setTe] = useState(blankEntry);
   function setTeField(k, v) { setTe(prev => ({ ...prev, [k]: v })); }
+  // Changing Start or End refills Duration, which stays editable (e.g. to take off a
+  // lunch break). Clearing a time only clears a Duration that was filled in for them.
+  function setTeTime(k, v) {
+    setTe(prev => {
+      const next = { ...prev, [k]: v };
+      const before = hoursBetween(prev.start_time, prev.end_time);
+      const after = hoursBetween(next.start_time, next.end_time);
+      if (after !== null) next.hours = String(after);
+      else if (before !== null && Number(prev.hours) === before) next.hours = '';
+      return next;
+    });
+  }
   // Filter the Time entries table independently from the invoice period.
   // Default 'all' — show every entry on the project.
   const [entryFilter, setEntryFilter] = useState('all'); // 'all' | 'period'
@@ -474,18 +496,30 @@ export default function ProjectDetail() {
           <h2>Log time</h2>
           <p className="muted">Submit a single time entry directly — no upload needed.</p>
           <form onSubmit={submitTime}>
-            <div className="row">
+            <div className="row" style={{ flexWrap: 'wrap' }}>
               <div className="field" style={{ marginBottom: 8 }}>
                 <label>Date</label>
                 <input type="date" required value={te.entry_date} onChange={e => setTeField('entry_date', e.target.value)} />
               </div>
               <div className="field" style={{ marginBottom: 8 }}>
                 <label>Start</label>
-                <input type="time" value={te.start_time} onChange={e => setTeField('start_time', e.target.value)} />
+                <input type="time" value={te.start_time} onChange={e => setTeTime('start_time', e.target.value)} />
               </div>
               <div className="field" style={{ marginBottom: 8 }}>
                 <label>End</label>
-                <input type="time" value={te.end_time} onChange={e => setTeField('end_time', e.target.value)} />
+                <input type="time" value={te.end_time} onChange={e => setTeTime('end_time', e.target.value)} />
+              </div>
+              <div className="field" style={{ marginBottom: 8, flex: 1, minWidth: 90 }}>
+                <label htmlFor="te-hours">Duration</label>
+                <input
+                  id="te-hours"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="Hours"
+                  value={te.hours}
+                  onChange={e => setTeField('hours', e.target.value)}
+                />
               </div>
             </div>
             <div className="row">
